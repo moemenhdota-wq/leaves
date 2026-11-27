@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0E5A52">
+<title>إجازات الموظفين</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#14302C; --muted:#5E7571; --paper:#F4F7F6; --card:#FFFFFF; --line:#D9E3E0;
+  --brand:#0E5A52; --brand-d:#0A423C; --gold:#E0A526; --ok:#1B7F4B; --bad:#B3321F; --wait:#9A6A0B;
+  --okbg:#E3F3EA; --badbg:#FBE6E2; --waitbg:#FBF0D6;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font-family:'Tajawal',system-ui,sans-serif;background:var(--paper);color:var(--ink);font-size:16px;line-height:1.6;
+  padding-bottom:env(safe-area-inset-bottom,0)}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.hidden{display:none!important}
+
+/* login */
+#login{min-height:100vh;display:grid;place-items:center;padding:20px;background:var(--brand)}
+.login-box{background:var(--card);border-radius:14px;padding:28px 24px;width:100%;max-width:380px}
+.login-box h1{margin:0 0 4px;font-size:26px;font-weight:800}
+.login-box p{margin:0 0 20px;color:var(--muted)}
+
+label{display:block;font-weight:500;margin:12px 0 4px}
+input,select,textarea{width:100%;padding:11px 12px;border:1.5px solid var(--line);border-radius:8px;background:#fff}
+input:focus,select:focus,textarea:focus{border-color:var(--brand)}
+.btn{display:inline-block;border:0;border-radius:8px;padding:11px 18px;font-weight:700;cursor:pointer;background:var(--brand);color:#fff}
+.btn:hover{background:var(--brand-d)}
+.btn.block{width:100%;margin-top:18px}
+.btn.ghost{background:transparent;color:var(--brand);border:1.5px solid var(--line)}
+.btn.ghost:hover{background:var(--paper)}
+.btn.sm{padding:6px 12px;font-size:14px}
+.btn.ok{background:var(--ok)} .btn.no{background:var(--bad)}
+.err{color:var(--bad);margin-top:12px;min-height:1.4em;font-weight:500}
+
+/* shell */
+header{background:var(--brand);color:#fff;padding:calc(12px + env(safe-area-inset-top,0)) 16px 12px;display:flex;align-items:center;gap:12px}
+header .who{flex:1}
+header .who b{display:block;font-size:18px}
+header .who span{font-size:13px;opacity:.8}
+header .btn{background:rgba(255,255,255,.14)}
+main{max-width:860px;margin:0 auto;padding:16px}
+
+.balances{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:16px}
+.bal{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;border-inline-start:5px solid var(--gold)}
+.bal .n{font-size:30px;font-weight:800;line-height:1.1}
+.bal .n small{font-size:14px;font-weight:500;color:var(--muted)}
+.bal .t{color:var(--muted);font-size:14px}
+.bal.alt{border-inline-start-color:var(--brand)}
+
+nav{display:flex;gap:6px;overflow-x:auto;margin-bottom:14px;border-bottom:2px solid var(--line)}
+nav button{background:none;border:0;padding:10px 14px;font-weight:500;color:var(--muted);cursor:pointer;white-space:nowrap;border-bottom:3px solid transparent;margin-bottom:-2px}
+nav button.on{color:var(--brand);border-bottom-color:var(--brand);font-weight:800}
+nav .count{background:var(--gold);color:var(--ink);border-radius:20px;padding:0 8px;font-size:13px;margin-inline-start:4px}
+
+.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:520px){.row2{grid-template-columns:1fr}}
+.hint{color:var(--muted);font-size:14px;margin-top:6px}
+
+.item{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px;background:var(--card)}
+.item .top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.item .name{font-weight:700}
+.item .meta{color:var(--muted);font-size:14px}
+.item .note{margin-top:6px;font-size:15px}
+.item .acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.tag{border-radius:20px;padding:2px 12px;font-size:13px;font-weight:700;white-space:nowrap}
+.tag.pending{background:var(--waitbg);color:var(--wait)}
+.tag.approved{background:var(--okbg);color:var(--ok)}
+.tag.rejected{background:var(--badbg);color:var(--bad)}
+.empty{text-align:center;color:var(--muted);padding:28px 8px}
+
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:start}
+th{color:var(--muted);font-weight:500;font-size:14px}
+.scroll{overflow-x:auto}
+#toast{position:fixed;bottom:calc(20px + env(safe-area-inset-bottom,0));inset-inline:16px;margin:auto;max-width:360px;background:var(--ink);color:#fff;
+  padding:12px 16px;border-radius:10px;text-align:center;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.show{opacity:1}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+</style>
+</head>
+<body>
+
+<section id="login" class="hidden">
+  <div class="login-box">
+    <h1>إجازات الموظفين</h1>
+    <p>سجّل دخولك باسم المستخدم وكلمة المرور.</p>
+    <label for="u">اسم المستخدم</label>
+    <input id="u" autocomplete="username" autocapitalize="none" dir="ltr" placeholder="مثال: ahmed.ali">
+    <label for="p">كلمة المرور</label>
+    <input id="p" type="password" autocomplete="current-password" dir="ltr">
+    <button class="btn block" id="loginBtn">دخول</button>
+    <div class="err" id="loginErr" role="alert"></div>
+  </div>
+</section>
+
+<section id="app" class="hidden">
+  <header>
+    <div class="who"><b id="hName"></b><span id="hRole"></span></div>
+    <button class="btn sm" id="logout">خروج</button>
+  </header>
+  <main>
+    <div class="balances" id="balances"></div>
+    <nav id="tabs"></nav>
+    <div id="view"></div>
+  </main>
+</section>
+<div id="toast" role="status"></div>
+
+<script type="module">
+import { firebaseConfig } from './firebase-config.js';
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, createUserWithEmailAndPassword, EmailAuthProvider, reauthenticateWithCredential, updatePassword }
+  from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+import { getFirestore, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, collection, query, where, onSnapshot, serverTimestamp }
+  from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const DOMAIN = '@leave.local';
+const TYPES = { annual:'سنوية', casual:'عارضة', sick:'مرضية', unpaid:'بدون مرتب' };
+const STATUS = { pending:'قيد المراجعة', approved:'مقبولة', rejected:'مرفوضة' };
+const WEEKEND = [5, 6]; // الجمعة والسبت
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+let me = null, myLeaves = [], allLeaves = [], allUsers = [], tab = 'mine', unsubs = [];
+
+function toast(m){ const t=$('toast'); t.textContent=m; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),2600); }
+
+function workDays(from, to){
+  let n = 0;
+  for (let d = new Date(from+'T00:00:00'), e = new Date(to+'T00:00:00'); d <= e; d.setDate(d.getDate()+1))
+    if (!WEEKEND.includes(d.getDay())) n++;
+  return n;
+}
+const fmt = s => new Date(s+'T00:00:00').toLocaleDateString('ar-EG',{day:'numeric',month:'short',year:'numeric'});
+
+/* ---------- auth ---------- */
+$('loginBtn').onclick = async () => {
+  const u = $('u').value.trim().toLowerCase(), p = $('p').value;
+  $('loginErr').textContent = '';
+  if (!u || !p) { $('loginErr').textContent = 'اكتب اسم المستخدم وكلمة المرور.'; return; }
+  try { await signInWithEmailAndPassword(auth, u + DOMAIN, p); }
+  catch { $('loginErr').textContent = 'اسم المستخدم أو كلمة المرور غير صحيحة.'; }
+};
+$('p').addEventListener('keydown', e => { if (e.key === 'Enter') $('loginBtn').click(); });
+$('logout').onclick = () => signOut(auth);
+
+onAuthStateChanged(auth, async user => {
+  unsubs.forEach(f => f()); unsubs = [];
+  if (!user) { me = null; $('app').classList.add('hidden'); $('login').classList.remove('hidden'); return; }
+  const snap = await getDoc(doc(db, 'users', user.uid));
+  if (!snap.exists()) { toast('حسابك غير مُعد. كلّم المسؤول.'); signOut(auth); return; }
+  me = { uid: user.uid, ...snap.data() };
+  $('login').classList.add('hidden'); $('app').classList.remove('hidden');
+  $('hName').textContent = me.name;
+  $('hRole').textContent = me.role === 'admin' ? 'مسؤول' : 'موظف';
+  tab = 'mine';
+  unsubs.push(onSnapshot(query(collection(db,'leaves'), where('uid','==',me.uid)), s => {
+    myLeaves = s.docs.map(d => ({ id:d.id, ...d.data() })); render();
+  }));
+  if (me.role === 'admin') {
+    unsubs.push(onSnapshot(collection(db,'leaves'), s => { allLeaves = s.docs.map(d => ({ id:d.id, ...d.data() })); render(); }));
+    unsubs.push(onSnapshot(collection(db,'users'), s => { allUsers = s.docs.map(d => ({ uid:d.id, ...d.data() })); render(); }));
+  }
+  unsubs.push(onSnapshot(doc(db,'users',me.uid), s => { if (s.exists()) { me = { uid:me.uid, ...s.data() }; render(); } }));
+});
+
+/* ---------- balances ---------- */
+const year = new Date().getFullYear();
+function used(list, uid, type){
+  return list.filter(l => l.uid===uid && l.type===type && l.status!=='rejected' && l.from.startsWith(String(year)))
+             .reduce((a,l) => a + l.days, 0);
+}
+function renderBalances(){
+  const a = me.allowance?.annual ?? 21, c = me.allowance?.casual ?? 6;
+  $('balances').innerHTML =
+    `<div class="bal"><div class="n">${a - used(myLeaves,me.uid,'annual')} <small>من ${a}</small></div><div class="t">رصيد الإجازة السنوية</div></div>
+     <div class="bal alt"><div class="n">${c - used(myLeaves,me.uid,'casual')} <small>من ${c}</small></div><div class="t">رصيد الإجازة العارضة</div></div>`;
+}
+
+/* ---------- views ---------- */
+function renderTabs(){
+  const pend = allLeaves.filter(l => l.status==='pending').length;
+  const tabs = [['mine','إجازاتي'], ['new','طلب إجازة']];
+  if (me.role==='admin') tabs.push(['review','الطلبات' + (pend ? `<span class="count">${pend}</span>` : '')], ['staff','الموظفون']);
+  tabs.push(['pass','كلمة المرور']);
+  $('tabs').innerHTML = tabs.map(([k,t]) => `<button data-k="${k}" class="${tab===k?'on':''}">${t}</button>`).join('');
+  $('tabs').querySelectorAll('button').forEach(b => b.onclick = () => { tab = b.dataset.k; render(); });
+}
+
+function leaveItem(l, admin){
+  const who = admin ? `<div class="name">${esc(l.name)}</div>` : '';
+  const acts = admin && l.status==='pending'
+    ? `<div class="acts"><button class="btn sm ok" data-act="approve" data-id="${l.id}">قبول</button><button class="btn sm no" data-act="reject" data-id="${l.id}">رفض</button></div>`
+    : (!admin && l.status==='pending' ? `<div class="acts"><button class="btn sm ghost" data-act="cancel" data-id="${l.id}">إلغاء الطلب</button></div>` : '');
+  return `<div class="item"><div class="top"><div>${who}<div class="name">${TYPES[l.type]} — ${l.days} ${l.days<=10?'أيام':'يومًا'}</div>
+    <div class="meta">من ${fmt(l.from)} إلى ${fmt(l.to)}</div></div><span class="tag ${l.status}">${STATUS[l.status]}</span></div>
+    ${l.note?`<div class="note">${esc(l.note)}</div>`:''}${acts}</div>`;
+}
+
+function render(){
+  if (!me) return;
+  renderBalances(); renderTabs();
+  const v = $('view');
+  if (tab==='mine') {
+    const list = [...myLeaves].sort((a,b) => b.from.localeCompare(a.from));
+    v.innerHTML = list.length ? list.map(l => leaveItem(l,false)).join('') : '<div class="empty">لا توجد إجازات مسجلة بعد.</div>';
+  }
+  else if (tab==='new') {
+    const today = new Date().toISOString().slice(0,10);
+    v.innerHTML = `<div class="panel">
+      <label for="type">نوع الإجازة</label>
+      <select id="type">${Object.entries(TYPES).map(([k,t])=>`<option value="${k}">${t}</option>`).join('')}</select>
+      <div class="row2"><div><label for="from">من</label><input type="date" id="from" value="${today}"></div>
+      <div><label for="to">إلى</label><input type="date" id="to" value="${today}"></div></div>
+      <div class="hint" id="daysHint"></div>
+      <label for="note">ملاحظة (اختياري)</label><textarea id="note" rows="2"></textarea>
+      <button class="btn block" id="send">إرسال الطلب</button><div class="err" id="newErr" role="alert"></div></div>`;
+    const upd = () => {
+      const f=$('from').value, t=$('to').value;
+      $('daysHint').textContent = f && t && t>=f ? `عدد الأيام: ${workDays(f,t)} (الجمعة والسبت لا تُحسب)` : '';
+    };
+    $('from').onchange = () => { if ($('to').value < $('from').value) $('to').value = $('from').value; upd(); };
+    $('to').onchange = upd; upd();
+    $('send').onclick = async () => {
+      const f=$('from').value, t=$('to').value, type=$('type').value;
+      if (!f || !t || t < f) { $('newErr').textContent = 'تأكد من التواريخ: "إلى" لا تسبق "من".'; return; }
+      const days = workDays(f,t);
+      if (days < 1) { $('newErr').textContent = 'الفترة كلها أجازة أسبوعية.'; return; }
+      const lim = type==='annual' ? (me.allowance?.annual ?? 21) : type==='casual' ? (me.allowance?.casual ?? 6) : null;
+      if (lim !== null && used(myLeaves,me.uid,type) + days > lim) { $('newErr').textContent = 'الطلب أكبر من رصيدك المتاح.'; return; }
+      $('send').disabled = true;
+      try {
+        await addDoc(collection(db,'leaves'), { uid:me.uid, name:me.name, type, from:f, to:t, days, note:$('note').value.trim(), status:'pending', createdAt:serverTimestamp() });
+        toast('تم إرسال الطلب'); tab='mine'; render();
+      } catch { $('newErr').textContent = 'تعذّر الإرسال. حاول مرة أخرى.'; $('send').disabled = false; }
+    };
+  }
+  else if (tab==='review') {
+    const list = [...allLeaves].sort((a,b) => (a.status==='pending'?0:1)-(b.status==='pending'?0:1) || b.from.localeCompare(a.from));
+    v.innerHTML = list.length ? list.map(l => leaveItem(l,true)).join('') : '<div class="empty">لا توجد طلبات.</div>';
+  }
+  else if (tab==='staff') renderStaff(v);
+  else if (tab==='pass') renderPass(v);
+
+  v.querySelectorAll('[data-act]').forEach(b => b.onclick = async () => {
+    const id=b.dataset.id, a=b.dataset.act;
+    try {
+      if (a==='cancel') await deleteDoc(doc(db,'leaves',id));
+      else await updateDoc(doc(db,'leaves',id), { status: a==='approve'?'approved':'rejected' });
+    } catch { toast('تعذّر تنفيذ العملية'); }
+  });
+}
+
+
+function renderPass(v){
+  v.innerHTML = `<div class="panel"><b>تغيير كلمة المرور</b>
+    <label for="op">كلمة المرور الحالية</label><input id="op" type="password" dir="ltr" autocomplete="current-password">
+    <label for="np1">كلمة المرور الجديدة (6 أحرف على الأقل)</label><input id="np1" type="password" dir="ltr" autocomplete="new-password">
+    <label for="np2">أعد كتابة كلمة المرور الجديدة</label><input id="np2" type="password" dir="ltr" autocomplete="new-password">
+    <button class="btn block" id="chg">حفظ</button><div class="err" id="passErr" role="alert"></div></div>`;
+  $('chg').onclick = async () => {
+    const o=$('op').value, a=$('np1').value, b=$('np2').value, err=$('passErr');
+    err.textContent='';
+    if (!o) { err.textContent='اكتب كلمة المرور الحالية.'; return; }
+    if (a.length < 6) { err.textContent='كلمة المرور الجديدة أقل من 6 أحرف.'; return; }
+    if (a !== b) { err.textContent='كلمتا المرور الجديدتان غير متطابقتين.'; return; }
+    if (a === o) { err.textContent='الجديدة لازم تختلف عن الحالية.'; return; }
+    $('chg').disabled = true;
+    try {
+      const u = auth.currentUser;
+      await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, o));
+      await updatePassword(u, a);
+      toast('تم تغيير كلمة المرور'); $('op').value=$('np1').value=$('np2').value='';
+    } catch (e) {
+      err.textContent = (e.code==='auth/invalid-credential' || e.code==='auth/wrong-password')
+        ? 'كلمة المرور الحالية غير صحيحة.' : 'تعذّر التغيير: ' + (e.code || '');
+    }
+    $('chg').disabled = false;
+  };
+}
+
+function renderStaff(v){
+  const rows = [...allUsers].sort((a,b)=>a.name.localeCompare(b.name,'ar')).map(u => {
+    const a=u.allowance?.annual??21, c=u.allowance?.casual??6;
+    return `<tr><td>${esc(u.name)}${u.role==='admin'?' <span class="tag approved">مسؤول</span>':''}<div class="meta" dir="ltr" style="text-align:start">${esc(u.username||'')}</div></td>
+      <td>${a-used(allLeaves,u.uid,'annual')}/${a}</td><td>${c-used(allLeaves,u.uid,'casual')}/${c}</td>
+      <td><button class="btn sm ghost" data-edit="${u.uid}">الرصيد</button></td></tr>`;
+  }).join('');
+  v.innerHTML = `<div class="panel" style="margin-bottom:14px"><b>إضافة موظف</b>
+    <div class="row2"><div><label for="nn">الاسم</label><input id="nn" placeholder="أحمد علي"></div>
+    <div><label for="nu">اسم المستخدم (إنجليزي)</label><input id="nu" dir="ltr" autocapitalize="none" placeholder="ahmed.ali"></div></div>
+    <label for="np">كلمة المرور (6 أحرف على الأقل)</label><input id="np" dir="ltr">
+    <button class="btn block" id="addStaff">إضافة</button><div class="err" id="staffErr" role="alert"></div></div>
+    <div class="panel scroll"><table><thead><tr><th>الموظف (${allUsers.length})</th><th>سنوية</th><th>عارضة</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
+
+  $('addStaff').onclick = async () => {
+    const name=$('nn').value.trim(), un=$('nu').value.trim().toLowerCase(), pw=$('np').value;
+    const err = $('staffErr'); err.textContent = '';
+    if (!name || !/^[a-z0-9._-]{3,}$/.test(un) || pw.length < 6) { err.textContent = 'تأكد من الاسم، واسم مستخدم إنجليزي (3 أحرف فأكثر)، وكلمة مرور 6 أحرف على الأقل.'; return; }
+    $('addStaff').disabled = true;
+    try {
+      // تطبيق ثانوي حتى لا يتم تسجيل خروج المسؤول عند إنشاء حساب الموظف
+      const second = initializeApp(firebaseConfig, 'second' + Date.now());
+      const a2 = getAuth(second);
+      const cred = await createUserWithEmailAndPassword(a2, un + DOMAIN, pw);
+      await setDoc(doc(db,'users',cred.user.uid), { name, username:un, role:'employee', allowance:{ annual:21, casual:6 } });
+      await signOut(a2);
+      toast('تمت إضافة ' + name);
+      $('nn').value = $('nu').value = $('np').value = '';
+    } catch (e) {
+      err.textContent = e.code === 'auth/email-already-in-use' ? 'اسم المستخدم مستخدم من قبل.' : 'تعذّرت الإضافة: ' + (e.code || '');
+    }
+    $('addStaff').disabled = false;
+  };
+  v.querySelectorAll('[data-edit]').forEach(b => b.onclick = async () => {
+    const u = allUsers.find(x => x.uid === b.dataset.edit);
+    const a = prompt('رصيد الإجازة السنوية (أيام) لـ ' + u.name, u.allowance?.annual ?? 21);
+    if (a === null) return;
+    const c = prompt('رصيد الإجازة العارضة (أيام) لـ ' + u.name, u.allowance?.casual ?? 6);
+    if (c === null) return;
+    if (isNaN(a) || isNaN(c)) { toast('اكتب أرقامًا فقط'); return; }
+    await updateDoc(doc(db,'users',u.uid), { allowance:{ annual:Number(a), casual:Number(c) } });
+  });
+}
+</script>
+</body>
+</html>
