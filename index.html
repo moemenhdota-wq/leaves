@@ -83,6 +83,12 @@ nav .count{background:var(--gold);color:var(--ink);border-radius:20px;padding:0 
 .tag.pending{background:var(--waitbg);color:var(--wait)}
 .tag.approved{background:var(--okbg);color:var(--ok)}
 .tag.rejected{background:var(--badbg);color:var(--bad)}
+.tag.cancelled{background:#E8ECEB;color:var(--muted)}
+.namebtn{background:none;border:0;font:inherit;font-weight:700;color:var(--brand);padding:0;cursor:pointer;text-align:start;text-decoration:underline}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:grid;place-items:center;padding:16px;z-index:50}
+.modal .box{background:#fff;border-radius:12px;padding:18px;width:100%;max-width:360px}
+.chk{display:flex;align-items:center;gap:10px;margin:8px 0;font-weight:500}
+.chk input{width:auto}
 .empty{text-align:center;color:var(--muted);padding:28px 8px}
 
 table{width:100%;border-collapse:collapse;font-size:15px}
@@ -138,15 +144,19 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const DOMAIN = '@leave.local';
-const TYPES = { annual:'سنوية', casual:'عارضة', sick:'مرضية', unpaid:'بدون مرتب' };
-const STATUS = { pending:'قيد المراجعة', approved:'مقبولة', rejected:'مرفوضة' };
-const WEEKEND = [5, 6]; // الجمعة والسبت
+const TYPES = { annual:'سنوية (AL)', casual:'عارضة (CL)', sick:'مرضية (SL)', training:'تدريب (TR)', comp:'بدل راحة (TO)', unpaid:'بدون مرتب' };
+const PICK = ['annual','casual','sick','training','comp'];
+const DAYN = ['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
+const STATUS = { pending:'قيد المراجعة', approved:'مقبولة', rejected:'مرفوضة', cancelled:'ملغاة' };
+const WEEKEND = [5, 6]; // الراحة الافتراضية: الجمعة والسبت
+const restOf = u => (Array.isArray(u?.restDays) && u.restDays.length === 2) ? u.restDays : WEEKEND;
+const restText = u => restOf(u).map(i => DAYN[i]).join(' و');
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 
-let me = null, myLeaves = [], allLeaves = [], allUsers = [], reqs = new Set(), notifyTopic = null, tab = 'mine', unsubs = [];
+let me = null, myLeaves = [], allLeaves = [], allUsers = [], reqs = new Set(), notifyTopic = null, viewUid = null, viewYear = String(new Date().getFullYear()), tab = 'mine', unsubs = [];
 
 function addEyes(root=document){
   root.querySelectorAll('input[type=password]').forEach(i => {
@@ -176,10 +186,10 @@ function notifyPanel(){
 }
 function toast(m){ const t=$('toast'); t.textContent=m; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),2600); }
 
-function workDays(from, to){
+function workDays(from, to, rest = WEEKEND){
   let n = 0;
   for (let d = new Date(from+'T00:00:00'), e = new Date(to+'T00:00:00'); d <= e; d.setDate(d.getDate()+1))
-    if (!WEEKEND.includes(d.getDay())) n++;
+    if (!rest.includes(d.getDay())) n++;
   return n;
 }
 const fmt = s => new Date(s+'T00:00:00').toLocaleDateString('ar-EG',{day:'numeric',month:'short',year:'numeric'});
@@ -237,7 +247,7 @@ onAuthStateChanged(auth, async user => {
 /* ---------- balances ---------- */
 const year = new Date().getFullYear();
 function used(list, uid, type){
-  return list.filter(l => l.uid===uid && l.type===type && l.status!=='rejected' && l.from.startsWith(String(year)))
+  return list.filter(l => l.uid===uid && l.type===type && l.status!=='rejected' && l.status!=='cancelled' && l.from.startsWith(String(year)))
              .reduce((a,l) => a + l.days, 0);
 }
 function renderBalances(){
@@ -255,21 +265,23 @@ function renderTabs(){
   if (me.role==='admin') tabs.push(['review','الطلبات' + (pend ? `<span class="count">${pend}</span>` : '')], ['staff','الموظفون' + (rq ? `<span class="count">${rq}</span>` : '')]);
   tabs.push(['pass','كلمة المرور']);
   $('tabs').innerHTML = tabs.map(([k,t]) => `<button data-k="${k}" class="${tab===k?'on':''}">${t}</button>`).join('');
-  $('tabs').querySelectorAll('button').forEach(b => b.onclick = () => { tab = b.dataset.k; $('view').dataset.tab = ''; render(); });
+  $('tabs').querySelectorAll('button').forEach(b => b.onclick = () => { tab = b.dataset.k; viewUid = null; $('view').dataset.tab = ''; render(); });
 }
 
-function leaveItem(l, admin){
-  const who = admin ? `<div class="name">${esc(l.name)}</div>` : '';
+function leaveItem(l, admin, showWho = true){
+  const who = admin && showWho ? `<div class="name">${esc(l.name)}</div>` : '';
   const acts = admin && l.status==='pending'
     ? `<div class="acts"><button class="btn sm ok" data-act="approve" data-id="${l.id}">قبول</button><button class="btn sm no" data-act="reject" data-id="${l.id}">رفض</button></div>`
-    : (!admin && l.status==='pending' ? `<div class="acts"><button class="btn sm ghost" data-act="cancel" data-id="${l.id}">إلغاء الطلب</button></div>` : '');
-  return `<div class="item"><div class="top"><div>${who}<div class="name">${TYPES[l.type]} — ${l.days} ${l.days<=10?'أيام':'يومًا'}</div>
+    : (admin && l.status==='approved' ? `<div class="acts"><button class="btn sm ghost" style="color:var(--bad)" data-act="revoke" data-id="${l.id}">إلغاء الإجازة</button></div>`
+    : (!admin && l.status==='pending' ? `<div class="acts"><button class="btn sm ghost" data-act="cancel" data-id="${l.id}">إلغاء الطلب</button></div>` : ''));
+  return `<div class="item"><div class="top"><div>${who}<div class="name">${TYPES[l.type] || l.type} — ${l.days} ${l.days<=10?'أيام':'يومًا'}</div>
     <div class="meta">من ${fmt(l.from)} إلى ${fmt(l.to)}</div></div><span class="tag ${l.status}">${STATUS[l.status]}</span></div>
     ${l.note?`<div class="note">${esc(l.note)}</div>`:''}${acts}</div>`;
 }
 
 function render(){
   if (!me) return;
+  $('hName').textContent = me.name;
   renderBalances(); renderTabs();
   const v = $('view');
   if ((tab==='new' || tab==='pass') && v.dataset.tab === tab) return; // لا نمسح ما يكتبه المستخدم
@@ -282,7 +294,7 @@ function render(){
     const today = new Date().toISOString().slice(0,10);
     v.innerHTML = `<div class="panel">
       <label for="type">نوع الإجازة</label>
-      <select id="type">${Object.entries(TYPES).map(([k,t])=>`<option value="${k}">${t}</option>`).join('')}</select>
+      <select id="type">${PICK.map(k=>`<option value="${k}">${TYPES[k]}</option>`).join('')}</select>
       <div class="row2"><div><label for="from">من</label><input type="date" id="from" value="${today}"></div>
       <div><label for="to">إلى</label><input type="date" id="to" value="${today}"></div></div>
       <div class="hint" id="daysHint"></div>
@@ -290,14 +302,14 @@ function render(){
       <button class="btn block" id="send">إرسال الطلب</button><div class="err" id="newErr" role="alert"></div></div>`;
     const upd = () => {
       const f=$('from').value, t=$('to').value;
-      $('daysHint').textContent = f && t && t>=f ? `عدد الأيام: ${workDays(f,t)} (الجمعة والسبت لا تُحسب)` : '';
+      $('daysHint').textContent = f && t && t>=f ? `عدد الأيام: ${workDays(f,t,restOf(me))} (الراحة الأسبوعية: ${restText(me)} لا تُحسب)` : '';
     };
     $('from').onchange = () => { if ($('to').value < $('from').value) $('to').value = $('from').value; upd(); };
     $('to').onchange = upd; upd();
     $('send').onclick = async () => {
       const f=$('from').value, t=$('to').value, type=$('type').value;
       if (!f || !t || t < f) { $('newErr').textContent = 'تأكد من التواريخ: "إلى" لا تسبق "من".'; return; }
-      const days = workDays(f,t);
+      const days = workDays(f,t,restOf(me));
       if (days < 1) { $('newErr').textContent = 'الفترة كلها أجازة أسبوعية.'; return; }
       const lim = type==='annual' ? (me.allowance?.annual ?? 21) : type==='casual' ? (me.allowance?.casual ?? 6) : null;
       if (lim !== null && used(myLeaves,me.uid,type) + days > lim) { $('newErr').textContent = 'الطلب أكبر من رصيدك المتاح.'; return; }
@@ -318,11 +330,91 @@ function render(){
 
   v.querySelectorAll('[data-act]').forEach(b => b.onclick = async () => {
     const id=b.dataset.id, a=b.dataset.act;
+    if (a==='revoke' && !confirm('إلغاء الإجازة المقبولة؟ الأيام هترجع لرصيد الموظف.')) return;
     try {
       if (a==='cancel') await deleteDoc(doc(db,'leaves',id));
-      else await updateDoc(doc(db,'leaves',id), { status: a==='approve'?'approved':'rejected' });
+      else await updateDoc(doc(db,'leaves',id), { status: a==='approve' ? 'approved' : a==='revoke' ? 'cancelled' : 'rejected' });
     } catch { toast('تعذّر تنفيذ العملية'); }
   });
+  bindExtras(v);
+}
+
+function bindExtras(v){
+  v.querySelectorAll('[data-view]').forEach(b => b.onclick = () => { viewUid = b.dataset.view; render(); });
+  v.querySelectorAll('[data-back]').forEach(b => b.onclick = () => { viewUid = null; render(); });
+  const yr = v.querySelector('#yr');
+  if (yr) yr.onchange = () => { viewYear = yr.value; render(); };
+  v.querySelectorAll('[data-name]').forEach(b => b.onclick = async () => {
+    const u = allUsers.find(x => x.uid === b.dataset.name);
+    if (!u) return;
+    const n = prompt('الاسم الجديد', u.name);
+    if (n === null) return;
+    const name = n.trim();
+    if (!name) { toast('الاسم فاضي'); return; }
+    try {
+      await updateDoc(doc(db,'users',u.uid), { name });
+      const mine = allLeaves.filter(l => l.uid === u.uid);
+      for (let i = 0; i < mine.length; i += 400) {
+        const batch = writeBatch(db);
+        mine.slice(i, i + 400).forEach(l => batch.update(doc(db,'leaves',l.id), { name }));
+        await batch.commit();
+      }
+      toast('تم تغيير الاسم');
+    } catch { toast('تعذّر تغيير الاسم'); }
+  });
+  v.querySelectorAll('[data-rest]').forEach(b => b.onclick = () => restModal(b.dataset.rest));
+}
+
+function restModal(uid){
+  const u = allUsers.find(x => x.uid === uid);
+  if (!u) return;
+  const cur = restOf(u);
+  const o = document.createElement('div'); o.className = 'modal';
+  o.innerHTML = `<div class="box"><b>أيام الراحة الأسبوعية (W) لـ ${esc(u.name)}</b><div class="hint">اختار يومين بالظبط.</div>
+    ${DAYN.map((n,i) => `<label class="chk"><input type="checkbox" value="${i}"${cur.includes(i)?' checked':''}> ${n}</label>`).join('')}
+    <div class="err" id="rmErr"></div>
+    <div class="acts"><button class="btn sm" id="rmSave">حفظ</button><button class="btn sm ghost" id="rmDef">الجمعة والسبت</button><button class="btn sm ghost" id="rmX">إلغاء</button></div></div>`;
+  document.body.appendChild(o);
+  const close = () => o.remove();
+  o.addEventListener('click', e => { if (e.target === o) close(); });
+  o.querySelector('#rmX').onclick = close;
+  const save = async days => {
+    try { await updateDoc(doc(db,'users',uid), { restDays: days }); toast('تم الحفظ'); close(); }
+    catch { o.querySelector('#rmErr').textContent = 'تعذّر الحفظ.'; }
+  };
+  o.querySelector('#rmDef').onclick = () => save([5, 6]);
+  o.querySelector('#rmSave').onclick = () => {
+    const days = [...o.querySelectorAll('input:checked')].map(i => +i.value).sort((a,b) => a - b);
+    if (days.length !== 2) { o.querySelector('#rmErr').textContent = 'لازم تختار يومين بالظبط.'; return; }
+    save(days);
+  };
+}
+
+function renderEmp(v){
+  const u = allUsers.find(x => x.uid === viewUid);
+  if (!u) { viewUid = null; renderStaff(v); return; }
+  const mine = allLeaves.filter(l => l.uid === u.uid);
+  const years = [...new Set([String(new Date().getFullYear()), ...mine.map(l => l.from.slice(0,4))])].sort().reverse();
+  if (!years.includes(viewYear)) viewYear = years[0];
+  const inYear = mine.filter(l => l.from.startsWith(viewYear));
+  const sum = (t, st) => inYear.filter(l => l.type === t && l.status === st).reduce((a,l) => a + l.days, 0);
+  const types = [...PICK, ...(inYear.some(l => l.type === 'unpaid') ? ['unpaid'] : [])];
+  const cards = types.map((t,i) => {
+    const d = sum(t,'approved'), p = sum(t,'pending');
+    const lim = t==='annual' ? (u.allowance?.annual ?? 21) : t==='casual' ? (u.allowance?.casual ?? 6) : null;
+    return `<div class="bal${i%2 ? ' alt' : ''}"><div class="n">${d}${lim !== null ? ` <small>من ${lim}</small>` : ' <small>يوم</small>'}</div><div class="t">${TYPES[t]}${p ? ` — ${p} قيد المراجعة` : ''}</div></div>`;
+  }).join('');
+  const list = inYear.sort((a,b) => b.from.localeCompare(a.from));
+  v.innerHTML = `<button class="btn sm ghost" data-back="1">رجوع</button>
+    <div class="panel" style="margin:12px 0">
+      <div class="name" style="font-size:20px;font-weight:800">${esc(u.name)}${u.role==='admin' ? ' <span class="tag approved">مسؤول</span>' : ''}</div>
+      <div class="meta" dir="ltr" style="text-align:start">${esc(u.username || '')}</div>
+      <div class="hint">الراحة الأسبوعية (W): ${restText(u)}</div>
+      <div class="acts"><button class="btn sm ghost" data-name="${u.uid}">تعديل الاسم</button><button class="btn sm ghost" data-rest="${u.uid}">أيام الراحة</button></div>
+    </div>
+    <label for="yr">السنة</label><select id="yr">${years.map(y => `<option${y === viewYear ? ' selected' : ''}>${y}</option>`).join('')}</select>
+    <div class="balances" style="margin-top:12px">${cards}</div>
+    ${list.length ? list.map(l => leaveItem(l, true, false)).join('') : '<div class="empty">لا توجد إجازات في السنة دي.</div>'}`;
 }
 
 
@@ -356,9 +448,10 @@ function renderPass(v){
 }
 
 function renderStaff(v){
+  if (viewUid) { renderEmp(v); return; }
   const rows = [...allUsers].sort((a,b)=>a.name.localeCompare(b.name,'ar')).map(u => {
     const a=u.allowance?.annual??21, c=u.allowance?.casual??6;
-    return `<tr><td>${esc(u.name)}${u.role==='admin'?' <span class="tag approved">مسؤول</span>':''}${reqs.has(u.username)?' <span class="tag pending">نسي كلمة المرور</span>':''}<div class="meta" dir="ltr" style="text-align:start">${esc(u.username||'')}</div></td>
+    return `<tr><td><button class="namebtn" data-view="${u.uid}">${esc(u.name)}</button>${u.role==='admin'?' <span class="tag approved">مسؤول</span>':''}${reqs.has(u.username)?' <span class="tag pending">نسي كلمة المرور</span>':''}<div class="meta" dir="ltr" style="text-align:start">${esc(u.username||'')}</div><div class="meta">راحة: ${restText(u)}</div></td>
       <td>${a-used(allLeaves,u.uid,'annual')}/${a}</td><td>${c-used(allLeaves,u.uid,'casual')}/${c}</td>
       <td><div class="cellbtns"><button class="btn sm ghost" data-edit="${u.uid}">الرصيد</button><button class="btn sm ghost" data-reset="${u.uid}">كلمة المرور</button><button class="btn sm ghost" style="color:var(--bad)" data-del="${u.uid}">حذف</button></div></td></tr>`;
   }).join('');
