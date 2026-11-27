@@ -146,7 +146,7 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 
-let me = null, myLeaves = [], allLeaves = [], allUsers = [], reqs = new Set(), tab = 'mine', unsubs = [];
+let me = null, myLeaves = [], allLeaves = [], allUsers = [], reqs = new Set(), notifyTopic = null, tab = 'mine', unsubs = [];
 
 function addEyes(root=document){
   root.querySelectorAll('input[type=password]').forEach(i => {
@@ -158,6 +158,21 @@ function addEyes(root=document){
     b.onclick = () => { const hide = i.type === 'password'; i.type = hide ? 'text' : 'password'; b.textContent = hide ? 'إخفاء' : 'إظهار'; };
     w.appendChild(b);
   });
+}
+function notify(title, msg){
+  if (!notifyTopic) return;
+  try { fetch('https://ntfy.sh/' + notifyTopic + '?title=' + encodeURIComponent(title) + '&priority=4&tags=calendar', { method:'POST', mode:'no-cors', body:msg }); } catch {}
+}
+function notifyPanel(){
+  if (!notifyTopic) return `<div class="panel" style="margin-top:14px"><b>تنبيهات الطلبات على موبايلك</b>
+    <div class="hint">لما موظف يبعت طلب إجازة يوصلك إشعار على موبايلك حتى لو التطبيق مقفول.</div>
+    <button class="btn block" id="ntOn">تفعيل التنبيهات</button></div>`;
+  return `<div class="panel" style="margin-top:14px"><b>تنبيهات الطلبات على موبايلك</b>
+    <div class="hint">1) نزّل تطبيق <b>ntfy</b> المجاني من متجر Google Play.<br>2) افتحه واضغط <b>+</b> واكتب اسم الموضوع (Topic) ده بالظبط:</div>
+    <input id="ntTopic" readonly dir="ltr" value="${esc(notifyTopic)}" style="margin-top:8px">
+    <button class="btn sm ghost" id="ntCopy" style="margin-top:8px">نسخ</button>
+    <div class="hint">3) اضغط Subscribe واسمح بالإشعارات، وبعدها جرّب الزرار ده:</div>
+    <button class="btn block" id="ntTest">إرسال تنبيه تجريبي</button></div>`;
 }
 function toast(m){ const t=$('toast'); t.textContent=m; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),2600); }
 
@@ -203,6 +218,7 @@ onAuthStateChanged(auth, async user => {
   const snap = await getDoc(doc(db, 'users', user.uid));
   if (!snap.exists()) { toast('حسابك غير مُعد. كلّم المسؤول.'); signOut(auth); return; }
   me = { uid: user.uid, ...snap.data() };
+  try { const c = await getDoc(doc(db,'config','notify')); notifyTopic = c.exists() ? c.data().topic : null; } catch { notifyTopic = null; }
   $('login').classList.add('hidden'); $('app').classList.remove('hidden');
   $('hName').textContent = me.name;
   $('hRole').textContent = me.role === 'admin' ? 'مسؤول' : 'موظف';
@@ -288,6 +304,7 @@ function render(){
       $('send').disabled = true;
       try {
         await addDoc(collection(db,'leaves'), { uid:me.uid, name:me.name, type, from:f, to:t, days, note:$('note').value.trim(), status:'pending', createdAt:serverTimestamp() });
+        notify('طلب إجازة جديد', `${me.name}: ${TYPES[type]} من ${fmt(f)} إلى ${fmt(t)} (${days} يوم)`);
         toast('تم إرسال الطلب'); tab='mine'; render();
       } catch { $('newErr').textContent = 'تعذّر الإرسال. حاول مرة أخرى.'; $('send').disabled = false; }
     };
@@ -350,7 +367,19 @@ function renderStaff(v){
     <div><label for="nu">اسم المستخدم (إنجليزي)</label><input id="nu" dir="ltr" autocapitalize="none" placeholder="ahmed.ali"></div></div>
     <label for="np">كلمة المرور (6 أحرف على الأقل)</label><input id="np" dir="ltr">
     <button class="btn block" id="addStaff">إضافة</button><div class="err" id="staffErr" role="alert"></div></div>
-    <div class="panel scroll"><table><thead><tr><th>الموظف (${allUsers.length})</th><th>سنوية</th><th>عارضة</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    <div class="panel scroll"><table><thead><tr><th>الموظف (${allUsers.length})</th><th>سنوية</th><th>عارضة</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>${notifyPanel()}`;
+
+  const ntOn = $('ntOn');
+  if (ntOn) ntOn.onclick = async () => {
+    const arr = new Uint8Array(16); crypto.getRandomValues(arr);
+    const topic = 'leaves-' + Array.from(arr, b => b.toString(16).padStart(2,'0')).join('');
+    try { await setDoc(doc(db,'config','notify'), { topic }); notifyTopic = topic; render(); }
+    catch { toast('تعذّر التفعيل. تأكد من تحديث القواعد.'); }
+  };
+  const ntTest = $('ntTest');
+  if (ntTest) ntTest.onclick = () => { notify('تنبيه تجريبي', 'لو وصلتك الرسالة دي يبقى التنبيهات شغالة'); toast('اتبعت التجربة'); };
+  const ntCopy = $('ntCopy');
+  if (ntCopy) ntCopy.onclick = () => { try { navigator.clipboard.writeText(notifyTopic).then(() => toast('تم النسخ')); } catch { $('ntTopic').select(); } };
 
   $('addStaff').onclick = async () => {
     const name=$('nn').value.trim(), un=$('nu').value.trim().toLowerCase(), pw=$('np').value;
