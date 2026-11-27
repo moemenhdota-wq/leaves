@@ -42,6 +42,12 @@ input:focus,select:focus,textarea:focus{border-color:var(--brand)}
 .btn.ok{background:var(--ok)} .btn.no{background:var(--bad)}
 .err{color:var(--bad);margin-top:12px;min-height:1.4em;font-weight:500}
 
+.pw{position:relative}.pw input{padding-right:72px}
+.eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--brand);font-weight:700;padding:8px;cursor:pointer;font-size:14px}
+.linkbtn{background:none;border:0;color:var(--brand);font-weight:700;cursor:pointer;padding:14px 0 0;text-decoration:underline}
+.okmsg{color:var(--ok);margin-top:12px;font-weight:500}
+.note-warn{background:var(--waitbg);color:var(--wait);border-radius:8px;padding:10px 12px;margin-bottom:10px;font-weight:500}
+.cellbtns{display:flex;flex-direction:column;gap:6px}
 /* shell */
 header{background:var(--brand);color:#fff;padding:calc(12px + env(safe-area-inset-top,0)) 16px 12px;display:flex;align-items:center;gap:12px}
 header .who{flex:1}
@@ -101,6 +107,8 @@ th{color:var(--muted);font-weight:500;font-size:14px}
     <input id="p" type="password" autocomplete="current-password" dir="ltr">
     <button class="btn block" id="loginBtn">دخول</button>
     <div class="err" id="loginErr" role="alert"></div>
+    <div class="okmsg" id="loginOk" role="status"></div>
+    <button class="linkbtn" id="forgot" type="button">نسيت كلمة المرور؟</button>
   </div>
 </section>
 
@@ -122,7 +130,7 @@ import { firebaseConfig } from './firebase-config.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, createUserWithEmailAndPassword, EmailAuthProvider, reauthenticateWithCredential, updatePassword }
   from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import { getFirestore, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, collection, query, where, onSnapshot, serverTimestamp }
+import { getFirestore, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, collection, query, where, onSnapshot, serverTimestamp, writeBatch }
   from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
@@ -138,8 +146,19 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 
-let me = null, myLeaves = [], allLeaves = [], allUsers = [], tab = 'mine', unsubs = [];
+let me = null, myLeaves = [], allLeaves = [], allUsers = [], reqs = new Set(), tab = 'mine', unsubs = [];
 
+function addEyes(root=document){
+  root.querySelectorAll('input[type=password]').forEach(i => {
+    if (i.parentElement.classList.contains('pw')) return;
+    const w = document.createElement('div'); w.className = 'pw';
+    i.parentNode.insertBefore(w, i); w.appendChild(i);
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'eye';
+    b.textContent = 'إظهار'; b.setAttribute('aria-label','إظهار أو إخفاء كلمة المرور');
+    b.onclick = () => { const hide = i.type === 'password'; i.type = hide ? 'text' : 'password'; b.textContent = hide ? 'إخفاء' : 'إظهار'; };
+    w.appendChild(b);
+  });
+}
 function toast(m){ const t=$('toast'); t.textContent=m; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),2600); }
 
 function workDays(from, to){
@@ -155,11 +174,28 @@ $('loginBtn').onclick = async () => {
   const u = $('u').value.trim().toLowerCase(), p = $('p').value;
   $('loginErr').textContent = '';
   if (!u || !p) { $('loginErr').textContent = 'اكتب اسم المستخدم وكلمة المرور.'; return; }
-  try { await signInWithEmailAndPassword(auth, u + DOMAIN, p); }
+  $('loginOk').textContent = '';
+  try {
+    let email = u + DOMAIN;
+    try { const m = await getDoc(doc(db,'loginmap',u)); if (m.exists() && m.data().email) email = m.data().email; } catch {}
+    await signInWithEmailAndPassword(auth, email, p);
+  }
   catch { $('loginErr').textContent = 'اسم المستخدم أو كلمة المرور غير صحيحة.'; }
 };
 $('p').addEventListener('keydown', e => { if (e.key === 'Enter') $('loginBtn').click(); });
 $('logout').onclick = () => signOut(auth);
+addEyes();
+
+$('forgot').onclick = async () => {
+  $('loginErr').textContent = ''; $('loginOk').textContent = '';
+  const u = ($('u').value.trim() || prompt('اكتب اسم المستخدم بتاعك') || '').trim().toLowerCase();
+  if (!u) return;
+  if (!/^[a-z0-9._-]{3,}$/.test(u)) { $('loginErr').textContent = 'اسم المستخدم غير صحيح.'; return; }
+  try {
+    await setDoc(doc(db,'resetRequests',u), { username:u, at:serverTimestamp() });
+    $('loginOk').textContent = 'تم إرسال طلبك للمسؤول. بعد ما يعيّن لك كلمة مرور مؤقتة ادخل بيها وغيّرها.';
+  } catch { $('loginErr').textContent = 'تعذّر إرسال الطلب. حاول مرة أخرى.'; }
+};
 
 onAuthStateChanged(auth, async user => {
   unsubs.forEach(f => f()); unsubs = [];
@@ -170,13 +206,14 @@ onAuthStateChanged(auth, async user => {
   $('login').classList.add('hidden'); $('app').classList.remove('hidden');
   $('hName').textContent = me.name;
   $('hRole').textContent = me.role === 'admin' ? 'مسؤول' : 'موظف';
-  tab = 'mine';
+  tab = me.mustChange ? 'pass' : 'mine'; $('view').dataset.tab = '';
   unsubs.push(onSnapshot(query(collection(db,'leaves'), where('uid','==',me.uid)), s => {
     myLeaves = s.docs.map(d => ({ id:d.id, ...d.data() })); render();
   }));
   if (me.role === 'admin') {
     unsubs.push(onSnapshot(collection(db,'leaves'), s => { allLeaves = s.docs.map(d => ({ id:d.id, ...d.data() })); render(); }));
     unsubs.push(onSnapshot(collection(db,'users'), s => { allUsers = s.docs.map(d => ({ uid:d.id, ...d.data() })); render(); }));
+    unsubs.push(onSnapshot(collection(db,'resetRequests'), s => { reqs = new Set(s.docs.map(d => d.id)); render(); }));
   }
   unsubs.push(onSnapshot(doc(db,'users',me.uid), s => { if (s.exists()) { me = { uid:me.uid, ...s.data() }; render(); } }));
 });
@@ -197,11 +234,12 @@ function renderBalances(){
 /* ---------- views ---------- */
 function renderTabs(){
   const pend = allLeaves.filter(l => l.status==='pending').length;
+  const rq = allUsers.filter(u => reqs.has(u.username)).length;
   const tabs = [['mine','إجازاتي'], ['new','طلب إجازة']];
-  if (me.role==='admin') tabs.push(['review','الطلبات' + (pend ? `<span class="count">${pend}</span>` : '')], ['staff','الموظفون']);
+  if (me.role==='admin') tabs.push(['review','الطلبات' + (pend ? `<span class="count">${pend}</span>` : '')], ['staff','الموظفون' + (rq ? `<span class="count">${rq}</span>` : '')]);
   tabs.push(['pass','كلمة المرور']);
   $('tabs').innerHTML = tabs.map(([k,t]) => `<button data-k="${k}" class="${tab===k?'on':''}">${t}</button>`).join('');
-  $('tabs').querySelectorAll('button').forEach(b => b.onclick = () => { tab = b.dataset.k; render(); });
+  $('tabs').querySelectorAll('button').forEach(b => b.onclick = () => { tab = b.dataset.k; $('view').dataset.tab = ''; render(); });
 }
 
 function leaveItem(l, admin){
@@ -218,6 +256,8 @@ function render(){
   if (!me) return;
   renderBalances(); renderTabs();
   const v = $('view');
+  if ((tab==='new' || tab==='pass') && v.dataset.tab === tab) return; // لا نمسح ما يكتبه المستخدم
+  v.dataset.tab = tab;
   if (tab==='mine') {
     const list = [...myLeaves].sort((a,b) => b.from.localeCompare(a.from));
     v.innerHTML = list.length ? list.map(l => leaveItem(l,false)).join('') : '<div class="empty">لا توجد إجازات مسجلة بعد.</div>';
@@ -270,11 +310,12 @@ function render(){
 
 
 function renderPass(v){
-  v.innerHTML = `<div class="panel"><b>تغيير كلمة المرور</b>
+  v.innerHTML = `${me.mustChange ? '<div class="note-warn" id="mcNote">كلمة مرورك مؤقتة. اختر كلمة مرور جديدة لك دلوقتي.</div>' : ''}<div class="panel"><b>تغيير كلمة المرور</b>
     <label for="op">كلمة المرور الحالية</label><input id="op" type="password" dir="ltr" autocomplete="current-password">
     <label for="np1">كلمة المرور الجديدة (6 أحرف على الأقل)</label><input id="np1" type="password" dir="ltr" autocomplete="new-password">
     <label for="np2">أعد كتابة كلمة المرور الجديدة</label><input id="np2" type="password" dir="ltr" autocomplete="new-password">
     <button class="btn block" id="chg">حفظ</button><div class="err" id="passErr" role="alert"></div></div>`;
+  addEyes(v);
   $('chg').onclick = async () => {
     const o=$('op').value, a=$('np1').value, b=$('np2').value, err=$('passErr');
     err.textContent='';
@@ -288,6 +329,7 @@ function renderPass(v){
       await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, o));
       await updatePassword(u, a);
       toast('تم تغيير كلمة المرور'); $('op').value=$('np1').value=$('np2').value='';
+      if (me.mustChange) { try { await updateDoc(doc(db,'users',me.uid), { mustChange:false }); const n=$('mcNote'); if (n) n.remove(); } catch {} }
     } catch (e) {
       err.textContent = (e.code==='auth/invalid-credential' || e.code==='auth/wrong-password')
         ? 'كلمة المرور الحالية غير صحيحة.' : 'تعذّر التغيير: ' + (e.code || '');
@@ -299,9 +341,9 @@ function renderPass(v){
 function renderStaff(v){
   const rows = [...allUsers].sort((a,b)=>a.name.localeCompare(b.name,'ar')).map(u => {
     const a=u.allowance?.annual??21, c=u.allowance?.casual??6;
-    return `<tr><td>${esc(u.name)}${u.role==='admin'?' <span class="tag approved">مسؤول</span>':''}<div class="meta" dir="ltr" style="text-align:start">${esc(u.username||'')}</div></td>
+    return `<tr><td>${esc(u.name)}${u.role==='admin'?' <span class="tag approved">مسؤول</span>':''}${reqs.has(u.username)?' <span class="tag pending">نسي كلمة المرور</span>':''}<div class="meta" dir="ltr" style="text-align:start">${esc(u.username||'')}</div></td>
       <td>${a-used(allLeaves,u.uid,'annual')}/${a}</td><td>${c-used(allLeaves,u.uid,'casual')}/${c}</td>
-      <td><button class="btn sm ghost" data-edit="${u.uid}">الرصيد</button></td></tr>`;
+      <td><div class="cellbtns"><button class="btn sm ghost" data-edit="${u.uid}">الرصيد</button><button class="btn sm ghost" data-reset="${u.uid}">كلمة المرور</button></div></td></tr>`;
   }).join('');
   v.innerHTML = `<div class="panel" style="margin-bottom:14px"><b>إضافة موظف</b>
     <div class="row2"><div><label for="nn">الاسم</label><input id="nn" placeholder="أحمد علي"></div>
@@ -321,6 +363,7 @@ function renderStaff(v){
       const a2 = getAuth(second);
       const cred = await createUserWithEmailAndPassword(a2, un + DOMAIN, pw);
       await setDoc(doc(db,'users',cred.user.uid), { name, username:un, role:'employee', allowance:{ annual:21, casual:6 } });
+      await setDoc(doc(db,'loginmap',un), { email: un + DOMAIN });
       await signOut(a2);
       toast('تمت إضافة ' + name);
       $('nn').value = $('nu').value = $('np').value = '';
@@ -337,6 +380,34 @@ function renderStaff(v){
     if (c === null) return;
     if (isNaN(a) || isNaN(c)) { toast('اكتب أرقامًا فقط'); return; }
     await updateDoc(doc(db,'users',u.uid), { allowance:{ annual:Number(a), casual:Number(c) } });
+  });
+  v.querySelectorAll('[data-reset]').forEach(b => b.onclick = async () => {
+    const u = allUsers.find(x => x.uid === b.dataset.reset);
+    if (!u || !u.username) { toast('بيانات الموظف ناقصة'); return; }
+    if (u.uid === me.uid) { toast('لتغيير كلمتك أنت استخدم تبويب "كلمة المرور"'); return; }
+    const pw = prompt('اكتب كلمة مرور مؤقتة جديدة لـ ' + u.name + ' (6 أحرف على الأقل)');
+    if (pw === null) return;
+    if (pw.length < 6) { toast('كلمة المرور أقل من 6 أحرف'); return; }
+    b.disabled = true;
+    try {
+      const email = u.username + '-' + Date.now().toString(36) + DOMAIN;
+      const second = initializeApp(firebaseConfig, 'reset' + Date.now());
+      const a2 = getAuth(second);
+      const cred = await createUserWithEmailAndPassword(a2, email, pw);
+      const newUid = cred.user.uid;
+      await signOut(a2);
+      await setDoc(doc(db,'users',newUid), { name:u.name, username:u.username, role:u.role || 'employee', allowance:u.allowance || { annual:21, casual:6 }, mustChange:true });
+      const batch = writeBatch(db);
+      allLeaves.filter(l => l.uid === u.uid).forEach(l => batch.update(doc(db,'leaves',l.id), { uid:newUid }));
+      batch.set(doc(db,'loginmap',u.username), { email });
+      await batch.commit();
+      await deleteDoc(doc(db,'users',u.uid));
+      try { await deleteDoc(doc(db,'resetRequests',u.username)); } catch {}
+      alert('تم. كلمة المرور المؤقتة للموظف ' + u.name + ':\n' + pw + '\nهيدخل بيها وهيُطلب منه يغيّرها.');
+    } catch (e) {
+      toast('تعذّر التغيير: ' + (e.code || e.message || ''));
+      b.disabled = false;
+    }
   });
 }
 </script>
