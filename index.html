@@ -156,7 +156,7 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 
-let me = null, myLeaves = [], allLeaves = [], allUsers = [], reqs = new Set(), notifyTopic = null, viewUid = null, viewYear = String(new Date().getFullYear()), tab = 'mine', unsubs = [];
+let me = null, myLeaves = [], allLeaves = [], allUsers = [], reqs = new Set(), notifyTopic = null, viewUid = null, staffQ = '', viewYear = String(new Date().getFullYear()), tab = 'mine', unsubs = [];
 
 function addEyes(root=document){
   root.querySelectorAll('input[type=password]').forEach(i => {
@@ -363,6 +363,12 @@ function bindExtras(v){
     } catch { toast('تعذّر تغيير الاسم'); }
   });
   v.querySelectorAll('[data-rest]').forEach(b => b.onclick = () => restModal(b.dataset.rest));
+  v.querySelectorAll('[data-dismiss]').forEach(b => b.onclick = async () => {
+    const u = allUsers.find(x => x.uid === b.dataset.dismiss);
+    if (!u || !u.username) return;
+    try { await deleteDoc(doc(db,'resetRequests',u.username)); toast('تم إلغاء الطلب'); }
+    catch { toast('تعذّر إلغاء الطلب'); }
+  });
 }
 
 function restModal(uid){
@@ -410,6 +416,7 @@ function renderEmp(v){
       <div class="name" style="font-size:20px;font-weight:800">${esc(u.name)}${u.role==='admin' ? ' <span class="tag approved">مسؤول</span>' : ''}</div>
       <div class="meta" dir="ltr" style="text-align:start">${esc(u.username || '')}</div>
       <div class="hint">الراحة الأسبوعية (W): ${restText(u)}</div>
+      ${reqs.has(u.username) ? `<div class="note-warn" style="margin-top:10px">فيه طلب نسيان كلمة مرور مفتوح لهذا الحساب. <button class="btn sm ghost" data-dismiss="${u.uid}">إلغاء الطلب</button></div>` : ''}
       <div class="acts"><button class="btn sm ghost" data-name="${u.uid}">تعديل الاسم</button><button class="btn sm ghost" data-rest="${u.uid}">أيام الراحة</button></div>
     </div>
     <label for="yr">السنة</label><select id="yr">${years.map(y => `<option${y === viewYear ? ' selected' : ''}>${y}</option>`).join('')}</select>
@@ -449,18 +456,26 @@ function renderPass(v){
 
 function renderStaff(v){
   if (viewUid) { renderEmp(v); return; }
-  const rows = [...allUsers].sort((a,b)=>a.name.localeCompare(b.name,'ar')).map(u => {
+  const rowsHtml = () => {
+  const ql = staffQ.trim().toLowerCase();
+  const list = [...allUsers]
+    .filter(u => !ql || (u.name || '').toLowerCase().includes(ql) || (u.username || '').toLowerCase().includes(ql))
+    .sort((a,b) => a.name.localeCompare(b.name,'ar'));
+  if (!list.length) return '<tr><td colspan="4" class="empty">مفيش نتائج.</td></tr>';
+  return list.map(u => {
     const a=u.allowance?.annual??21, c=u.allowance?.casual??6;
     return `<tr><td><button class="namebtn" data-view="${u.uid}">${esc(u.name)}</button>${u.role==='admin'?' <span class="tag approved">مسؤول</span>':''}${reqs.has(u.username)?' <span class="tag pending">نسي كلمة المرور</span>':''}<div class="meta" dir="ltr" style="text-align:start">${esc(u.username||'')}</div><div class="meta">راحة: ${restText(u)}</div></td>
       <td>${a-used(allLeaves,u.uid,'annual')}/${a}</td><td>${c-used(allLeaves,u.uid,'casual')}/${c}</td>
-      <td><div class="cellbtns"><button class="btn sm ghost" data-edit="${u.uid}">الرصيد</button><button class="btn sm ghost" data-reset="${u.uid}">كلمة المرور</button><button class="btn sm ghost" style="color:var(--bad)" data-del="${u.uid}">حذف</button></div></td></tr>`;
+      <td><div class="cellbtns">${reqs.has(u.username)?`<button class="btn sm ghost" data-dismiss="${u.uid}">إلغاء الطلب</button>`:''}<button class="btn sm ghost" data-edit="${u.uid}">الرصيد</button><button class="btn sm ghost" data-reset="${u.uid}">كلمة المرور</button><button class="btn sm ghost" style="color:var(--bad)" data-del="${u.uid}">حذف</button></div></td></tr>`;
   }).join('');
+  };
   v.innerHTML = `<div class="panel" style="margin-bottom:14px"><b>إضافة موظف</b>
     <div class="row2"><div><label for="nn">الاسم</label><input id="nn" placeholder="أحمد علي"></div>
     <div><label for="nu">اسم المستخدم (إنجليزي)</label><input id="nu" dir="ltr" autocapitalize="none" placeholder="ahmed.ali"></div></div>
     <label for="np">كلمة المرور (6 أحرف على الأقل)</label><input id="np" dir="ltr">
     <button class="btn block" id="addStaff">إضافة</button><div class="err" id="staffErr" role="alert"></div></div>
-    <div class="panel scroll"><table><thead><tr><th>الموظف (${allUsers.length})</th><th>سنوية</th><th>عارضة</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>${notifyPanel()}`;
+    <input id="q" type="search" placeholder="ابحث باسم الموظف أو اسم المستخدم" value="${esc(staffQ)}" style="margin-bottom:12px">
+    <div class="panel scroll"><table><thead><tr><th>الموظف (${allUsers.length})</th><th>سنوية</th><th>عارضة</th><th></th></tr></thead><tbody id="staffRows">${rowsHtml()}</tbody></table></div>${notifyPanel()}`;
 
   const ntOn = $('ntOn');
   if (ntOn) ntOn.onclick = async () => {
@@ -496,6 +511,7 @@ function renderStaff(v){
     }
     $('addStaff').disabled = false;
   };
+  const bindRows = () => {
   v.querySelectorAll('[data-edit]').forEach(b => b.onclick = async () => {
     const u = allUsers.find(x => x.uid === b.dataset.edit);
     const a = prompt('رصيد الإجازة السنوية (أيام) لـ ' + u.name, u.allowance?.annual ?? 21);
@@ -560,6 +576,10 @@ function renderStaff(v){
       b.disabled = false;
     }
   });
+  };
+  bindRows();
+  const q = $('q');
+  q.oninput = () => { staffQ = q.value; $('staffRows').innerHTML = rowsHtml(); bindRows(); bindExtras(v); };
 }
 </script>
 </body>
